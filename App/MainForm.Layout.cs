@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace SesKayit;
 
 public sealed partial class MainForm
@@ -30,7 +28,7 @@ public sealed partial class MainForm
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 156));
         Controls.Add(root);
-        AddWindowChrome(); root.BringToFront();
+        root.BringToFront();
 
         var header = new Panel { Dock = DockStyle.Fill, BackColor = Bg };
         var mark = new BrandMark { Location = new Point(0, 13) }; header.Controls.Add(mark);
@@ -132,7 +130,7 @@ public sealed partial class MainForm
         bool updating = false;
         void FitTextLayout()
         {
-            if (updating || IsDisposed) return;
+            if (updating || IsDisposed || WindowState == FormWindowState.Minimized) return;
             updating = true;
             try
             {
@@ -237,43 +235,4 @@ public sealed partial class MainForm
         updateTextLayout?.Invoke();
     }
 
-    private void AddWindowChrome()
-    {
-        var chrome = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(22, 0, 8, 0), BackColor = Bg };
-        var caption = LabelText("Vocrec2  /  Ses kayıt stüdyosu", 8); caption.ForeColor = StudioTheme.Muted;
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 114, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
-        foreach (var text in new[] { "−", "□", "×" })
-        {
-            var b = MakeButton(text); b.Dock = DockStyle.None; b.Width = 34; b.Height = 25; b.Margin = new Padding(2, 3, 2, 0); b.Font = new Font("Segoe UI", 12);
-            b.AccessibleName = text == "×" ? "Kapat" : text == "−" ? "Küçült" : "Büyüt veya geri yükle";
-            b.Click += (_, _) => { if (text == "×") Close(); else if (text == "−") WindowState = FormWindowState.Minimized; else ToggleMaximize(); };
-            buttons.Controls.Add(b);
-        }
-        chrome.Controls.Add(caption); chrome.Controls.Add(buttons); caption.BringToFront();
-        chrome.MouseDown += DragWindow; caption.MouseDown += DragWindow;
-        chrome.DoubleClick += (_, _) => ToggleMaximize(); caption.DoubleClick += (_, _) => ToggleMaximize();
-        Controls.Add(chrome);
-    }
-    private void ToggleMaximize()
-    {
-        MaximizedBounds = Screen.FromControl(this).WorkingArea;
-        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
-    }
-    private void DragWindow(object? sender, MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left) return;
-        ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
-    }
-    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
-    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
-    protected override void WndProc(ref Message m)
-    {
-        base.WndProc(ref m);
-        if (m.Msg != 0x84 || WindowState != FormWindowState.Normal || m.Result != (IntPtr)1) return;
-        long packed = m.LParam.ToInt64();
-        var p = PointToClient(new Point((short)(packed & 0xffff), (short)((packed >> 16) & 0xffff)));
-        bool left = p.X < 6, right = p.X >= Width - 6, top = p.Y < 6, bottom = p.Y >= Height - 6;
-        int hit = top && left ? 13 : top && right ? 14 : bottom && left ? 16 : bottom && right ? 17 : left ? 10 : right ? 11 : top ? 12 : bottom ? 15 : 1;
-        m.Result = (IntPtr)hit;
-    }
 }

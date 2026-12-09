@@ -72,3 +72,10 @@ Vocrec2 doğrulama
   elle seçilmiş çıkışlar korunur. Tam dijital sessizlik STT/LLM'ye gönderilmez.
 - Testler fiziksel kulaklık içermez; gerçek oturum sınıfı, enjekte edilmiş
   ses kaynakları/kodlayıcı ile kanal yenileme ve sayaç sürekliliği için sınanır.
+
+- Standart Windows pencere çerçevesi ve sistem tepsisi ile normal/büyük
+  pencereden art arda küçültme/geri yükleme, kayıt devamlılığı ve ekran
+  dışındaki pencerenin geri getirilmesi için regresyon testleri eklendi.
+- Ses kaynağı güncellemeleri arka planda sıralanır; sürücü beklerken son
+  seçim korunur. Engellenmiş aygıt kapatma sırasında dosya tamamlama ve
+  arayüz/geçmiş erişiminin devam etmesi test edilir.

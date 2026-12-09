@@ -15,5 +15,6 @@ public interface IRecordingSession : IDisposable
     Exception? CaptureError { get; }
     string? Warning { get; }
     void SyncSources(IEnumerable<DeviceChoice> choices);
+    Task SyncSourcesAsync(IEnumerable<DeviceChoice> choices) { SyncSources(choices); return Task.CompletedTask; }
     Task StopAsync();
 }

@@ -19,6 +19,7 @@ public class EndpointRecoveryTests
     {
         private readonly float value;
         public bool Disposed;
+        public Action? DisposeAction;
         public Source(bool microphone, Clock clock, float value)
         { this.value = value; Health = new(clock); Input = new(new SignalProbe(this, Health), microphone); }
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
@@ -29,7 +30,7 @@ public class EndpointRecoveryTests
         public int Read(float[] samples, int offset, int count)
         { ObjectDisposedException.ThrowIf(Disposed, this); Array.Fill(samples, value, offset, count); return count; }
         public void Stop() { }
-        public void Dispose() => Disposed = true;
+        public void Dispose() { DisposeAction?.Invoke(); Disposed = true; }
     }
 
     private static Task Encode(AudioMixer mixer, string path, int _) => Task.Run(() =>
@@ -83,6 +84,50 @@ public class EndpointRecoveryTests
             await session.StopAsync();
         }
         finally { session.Dispose(); await session.Completion; if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task FinishingAndDisposingTheSessionDoNotWaitForABlockedDriverDispose()
+    {
+        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); var clock = new Clock();
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new RecordingSession([new("realtek", "Kulaklık", false)], root, 192000, 1, 1, true, false,
+            choice => new Source(false, clock, 0.2f) { DisposeAction = () => { entered.TrySetResult(); if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException(); } }, Encode, new());
+        Task? updating = null;
+        try
+        {
+            updating = session.SyncSourcesAsync([]); await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.False(updating.IsCompleted);
+            await session.StopAsync().WaitAsync(TimeSpan.FromSeconds(3)); Assert.True(File.Exists(session.OutputPath));
+            var watch = System.Diagnostics.Stopwatch.StartNew(); session.Dispose(); Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1));
+        }
+        finally { release.Set(); if (updating != null) await updating; session.Dispose(); await session.Completion; if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task NewSelectionsReplaceStalePendingDeviceUpdatesWhileADriverIsBusy()
+    {
+        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); var clock = new Clock();
+        using var release = new ManualResetEventSlim(); var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var session = new RecordingSession([new("first", "İlk", false)], root, 192000, 1, 1, true, false,
+            choice =>
+            {
+                if (choice.Id == "slow") { entered.TrySetResult(); if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException(); }
+                opened.Enqueue(choice.Id); return new Source(false, clock, 0.2f);
+            }, Encode, new());
+        Task? updating = null;
+        try
+        {
+            updating = session.SyncSourcesAsync([new("slow", "Yavaş", false)]); await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var stale = session.SyncSourcesAsync([new("stale", "Eski seçim", false)]);
+            var latest = session.SyncSourcesAsync([new("latest", "Son seçim", false)]);
+            release.Set(); await Task.WhenAll(updating, stale, latest).WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.DoesNotContain("stale", opened); Assert.Equal("latest", opened.Last()); Assert.Single(session.Inputs);
+            Assert.False(session.Completion.IsCompleted); await session.StopAsync();
+        }
+        finally { release.Set(); if (updating != null) await updating; session.Dispose(); await session.Completion; if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]

@@ -710,6 +710,66 @@ public class RecordingStartTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task NativeAndTrayRestoreWorkRepeatedlyWithoutRestartingCapture(bool maximized) => OnUiThread(async () =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "vocrec-restore-" + Guid.NewGuid().ToString("N"));
+        FakeSession? recording = null; int starts = 0;
+        using var form = new MainForm(() => Task.FromResult(Devices), () => Task.FromResult(EmptyActivity),
+            request => { starts++; return recording = new FakeSession(request); }, Path.Combine(directory, "settings.json"));
+        try
+        {
+            form.ShowInTaskbar = false; form.Show(); await form.StartAsync();
+            Assert.Equal(FormBorderStyle.Sizable, form.FormBorderStyle); Assert.True(form.MinimizeBox); Assert.True(form.MaximizeBox);
+            Assert.True(form.TrayVisible); Assert.Contains("Kayıtta", form.TrayStatus);
+            var original = recording; byte[] pcm = new byte[192]; recording!.Mixer.Read(pcm, 0, pcm.Length);
+            var state = maximized ? FormWindowState.Maximized : FormWindowState.Normal;
+            form.WindowState = state; Application.DoEvents();
+            for (int i = 0; i < 8; i++)
+            {
+                WindowCommand(form.Handle, 0x0112, (IntPtr)0xF020, IntPtr.Zero); Application.DoEvents(); // SC_MINIMIZE
+                Assert.Equal(FormWindowState.Minimized, form.WindowState);
+                if (i % 2 == 0) { WindowCommand(form.Handle, 0x0112, (IntPtr)0xF120, IntPtr.Zero); Application.DoEvents(); } // SC_RESTORE
+                else form.RestoreMainWindow();
+                Assert.Equal(state, form.WindowState); Assert.True(form.Visible);
+                Assert.Same(original, recording); Assert.False(recording.Completion.IsCompleted);
+            }
+            Assert.Equal(1, starts); Assert.Equal(TimeSpan.FromMilliseconds(1), recording.Mixer.Duration);
+            form.WindowState = FormWindowState.Normal; form.Location = new Point(50000, 50000);
+            form.WindowState = FormWindowState.Minimized; Application.DoEvents(); form.RestoreMainWindow();
+            Assert.True(Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(form.Bounds)));
+            await form.StopAsync(); form.Close(); Assert.False(form.TrayVisible);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    });
+
+    [Fact]
+    public Task SlowSourceUpdateDoesNotBlockRestoreHistoryOrFinishingTheRecording() => OnUiThread(async () =>
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "vocrec-responsive-" + Guid.NewGuid().ToString("N"));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        FakeSession? recording = null;
+        using var form = new MainForm(() => Task.FromResult(Devices), () => Task.FromResult(EmptyActivity), request => recording = new FakeSession(request), Path.Combine(directory, "settings.json"));
+        try
+        {
+            form.ShowInTaskbar = false; form.Show(); await form.StartAsync();
+            recording!.AsyncUpdate = _ => release.Task;
+            await form.RefreshChannelsAsync(); Assert.False(form.SourceSynchronization.IsCompleted);
+            form.WindowState = FormWindowState.Minimized; Application.DoEvents(); form.RestoreMainWindow();
+            Assert.NotEqual(FormWindowState.Minimized, form.WindowState);
+            var popup = form.OpenProcessingHub(); Assert.True(popup.Visible); popup.Close();
+            await form.StopAsync().WaitAsync(TimeSpan.FromSeconds(3)); Assert.True(recording.Completion.IsCompleted);
+            release.SetResult(); await form.SourceSynchronization.WaitAsync(TimeSpan.FromSeconds(3));
+            form.Close();
+        }
+        finally { release.TrySetResult(); if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    });
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr WindowCommand(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
     private static IEnumerable<Control> Descendants(Control parent)
     {
         foreach (Control child in parent.Controls)
@@ -764,6 +824,13 @@ public class RecordingStartTests
         public string? Warning => null;
         public List<string[]> SourceHistory { get; } = [];
         public DeviceChoice[] LastChoices { get; private set; } = [];
+        public Func<DeviceChoice[], Task>? AsyncUpdate { get; set; }
+        public Task SyncSourcesAsync(IEnumerable<DeviceChoice> choices)
+        {
+            var selected = choices.ToArray();
+            if (AsyncUpdate != null) return AsyncUpdate(selected);
+            SyncSources(selected); return Task.CompletedTask;
+        }
         public void SyncSources(IEnumerable<DeviceChoice> choices)
         {
             var selected = choices.ToArray(); LastChoices = selected; SourceHistory.Add(selected.Select(c => c.Id).ToArray());

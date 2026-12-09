@@ -36,6 +36,14 @@ Eski dosyalar topluca yeniden adlandırılmaz. Bekleyen eski işlerde önce ses 
 
 Özet prompt alanı uzun metinleri ve tekrar yapıştırmayı destekler; varsayılan 32.767 karakterlik giriş sınırı kaldırılmıştır. Kaydırma çubuğu, yapıştırma sırasında Windows metin kontrolünü yeniden oluşturmamak için sabittir. Prompt metni seçili profille birlikte kalıcı kaydedilir.
 
+## Pencere ve kayıt sırasında kullanım
+
+İçerideki kartlar ve renkler korunur; küçültme, büyütme, geri yükleme, ekran kenarlarına yerleştirme ve boyutlandırma Windows'un standart pencere çerçevesiyle çalışır. Küçültmek kaydı durdurmaz. Pencere başlığı kayıt süresini veya çalışan arka plan aşamasını gösterir.
+
+Saatin yanındaki **Vocrec2 simgesine çift tıklamak** pencereyi açar. Sağ tık menüsünden **Pencereyi aç**, **Kaydı bitir**, **İşlem geçmişi / Arşiv** ve **Çıkış** kullanılabilir. Simgenin üzerinde bekleyerek kayıt durumunu görebilirsiniz. Görev çubuğu girişi korunur; uygulama küçültülünce gizlenmez. Ekran dışında kalmış bir pencere geri açılırken görünür çalışma alanına taşınır. Uyarı pencereleri gösterilmeden önce ana pencere görünür hâle getirilir.
+
+Ses aygıtı yenileme ve kapatma işlemleri arayüzden ayrılmıştır. Bir sürücü yanıtı gecikse de pencere ve geçmiş kullanılabilir kalır. Arka arkaya seçim değiştirildiğinde bekleyen eski seçimler yerine son seçim uygulanır. Kaydı bitirme işlemi, aygıt temizliğinin süresiz yanıtını beklemeden bağımsız kodlayıcının dosyasını tamamlayabilir; sürücü temizliği arka planda yürür.
+
 ## İşlem geçmişi, kuyruk ve arşiv
 
 Kayıt ekranındaki **İşlem geçmişi / Arşiv** düğmesi, küçük ve ayrı bir pencere açar. Yeni kayıt alırken de açıktır; ana düğmede çalışan aşama ve bekleyen iş sayısı görünür. **Geçmiş / Kuyruk** listesi çalışan işi önce, bekleyen işleri sıra numarasıyla, ardından tamamlanan ve hatalı işleri gösterir. Bir satırı seçince STT başlangıcı, mevcut metnin kullanılması, LLM özeti, dosya adı çağrısı, dosyaların kaydedilmesi ve hata ayrıntıları zamanlarıyla görünür. LLM adresi yoksa atlandığı da açıkça kaydedilir. **Metni aç**, **Çıktıyı aç** ve **Klasörü aç** ile üretilen dosyalara ulaşabilirsiniz.

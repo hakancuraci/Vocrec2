@@ -18,9 +18,14 @@ public sealed class RecordingSession : IRecordingSession
     private readonly AudioEndpointNotifications? notifications;
     private readonly EndpointChanges changes;
     private readonly Func<DeviceChoice, IRecordingSource> createSource;
+    private readonly object sourceGate = new(), workerGate = new();
+    private IRecordingSource[] activeSources = [];
+    private DeviceChoice[]? pendingChoices;
+    private Task sourceWorker = Task.CompletedTask;
+    private bool workerRunning;
     private bool notificationsRegistered;
-    private bool stopping;
-    private bool disposed;
+    private volatile bool stopping;
+    private int disposed;
     private readonly bool enhanceMicrophone;
     public bool Automatic { get; set; }
     public AudioMixer Mixer { get; private set; } = null!;
@@ -28,7 +33,7 @@ public sealed class RecordingSession : IRecordingSession
     public Task Completion { get; private set; } = Task.CompletedTask;
     public string OutputPath { get; }
     public string PartialPath { get; }
-    public Exception? CaptureError => sources.Values.Select(s => s.Source.Error).FirstOrDefault(e => e != null);
+    public Exception? CaptureError => Volatile.Read(ref activeSources).Select(s => s.Error).FirstOrDefault(e => e != null);
     public string? Warning { get; private set; }
 
     public RecordingSession(IEnumerable<DeviceChoice> choices, string folder, int bitrate, float systemGain, float micGain, bool automatic = false, bool enhanceMicrophone = true)
@@ -76,11 +81,14 @@ public sealed class RecordingSession : IRecordingSession
         var warnings = new List<string>();
         foreach (var choice in choices.DistinctBy(c => c.Id))
         {
+            if (stopping) break;
             if (sources.ContainsKey(choice.Id)) continue;
             try
             {
                 long revision = changes.Revision(choice.Id, choice.Microphone);
-                sources.Add(choice.Id, new OpenedSource(createSource(choice), choice, revision));
+                var source = createSource(choice);
+                if (stopping) { source.Dispose(); break; }
+                sources.Add(choice.Id, new OpenedSource(source, choice, revision));
             }
             catch (Exception ex)
             {
@@ -89,12 +97,48 @@ public sealed class RecordingSession : IRecordingSession
             }
         }
         Warning = warnings.Count == 0 ? null : string.Join("; ", warnings);
+        PublishSources();
     }
 
-    // Called serially by the UI, never concurrently with StopAsync or Dispose.
+    // Native device operations are serialized off the UI thread. Only the latest pending
+    // selection is retained while a driver is busy, rather than building a stale backlog.
+    public Task SyncSourcesAsync(IEnumerable<DeviceChoice> choices)
+    {
+        lock (workerGate)
+        {
+            if (stopping) return Task.CompletedTask;
+            pendingChoices = choices.ToArray();
+            if (!workerRunning)
+            {
+                workerRunning = true;
+                sourceWorker = Task.Run(() =>
+                {
+                    while (true)
+                    {
+                        DeviceChoice[] next;
+                        lock (workerGate)
+                        {
+                            if (pendingChoices == null || stopping) { workerRunning = false; pendingChoices = null; return; }
+                            next = pendingChoices; pendingChoices = null;
+                        }
+                        try { SyncSources(next); }
+                        catch { lock (workerGate) { workerRunning = false; pendingChoices = null; } throw; }
+                    }
+                });
+            }
+            return sourceWorker;
+        }
+    }
+
     public void SyncSources(IEnumerable<DeviceChoice> choices)
     {
-        if (stopping) return;
+        lock (sourceGate) { if (!stopping) SyncSourcesCore(choices); }
+    }
+
+    private void PublishSources() => Volatile.Write(ref activeSources, sources.Values.Select(s => s.Source).ToArray());
+
+    private void SyncSourcesCore(IEnumerable<DeviceChoice> choices)
+    {
         var desired = choices.DistinctBy(c => c.Id).ToArray();
         var wanted = desired.Select(c => c.Id).ToHashSet();
         var byId = desired.ToDictionary(c => c.Id);
@@ -108,6 +152,7 @@ public sealed class RecordingSession : IRecordingSession
         var removed = sources.Where(p => !wanted.Contains(p.Key) || p.Value.Source.Error != null || Restart(p.Value)).ToArray();
         foreach (var pair in removed) sources.Remove(pair.Key);
         Mixer.SetInputs(sources.Values.Select(s => s.Source.Input));
+        PublishSources();
         foreach (var pair in removed) pair.Value.Source.Dispose();
         // Reopen failed devices only after their previous capture is detached and disposed.
         // A failing new device must not interrupt the remaining sources or the encoder.
@@ -120,28 +165,40 @@ public sealed class RecordingSession : IRecordingSession
     {
         stopping = true;
         Exception? stopError = null;
-        foreach (var source in sources.Values)
-            try { source.Source.Stop(); } catch (Exception ex) { stopError ??= ex; }
-        int drainMs = (int)Math.Ceiling(sources.Values.Select(s => s.Source.BufferedDuration.TotalMilliseconds).DefaultIfEmpty().Max()) + 100;
+        var snapshot = Volatile.Read(ref activeSources);
+        var stoppingSources = Task.Run(() =>
+        {
+            foreach (var source in snapshot)
+                try { source.Stop(); } catch (Exception ex) { stopError ??= ex; }
+        });
+        // Finalizing the independent encoder must not wait indefinitely for a wedged driver.
+        await Task.WhenAny(stoppingSources, Task.Delay(500));
+        int drainMs = (int)Math.Ceiling(snapshot.Select(s => s.BufferedDuration.TotalMilliseconds).DefaultIfEmpty().Max()) + 100;
         await Task.WhenAny(Completion, Task.Delay(drainMs));
         Mixer.Finish();
         await Completion;
-        File.Move(PartialPath, OutputPath);
-        if (CaptureError != null || stopError != null)
-            throw new IOException($"Kayıt erken durdu. Tamamlanan bölüm kaydedildi:\n{OutputPath}", CaptureError ?? stopError);
+        await Task.Run(() => File.Move(PartialPath, OutputPath));
+        var error = CaptureError ?? Volatile.Read(ref stopError);
+        if (error != null) throw new IOException($"Kayıt erken durdu. Tamamlanan bölüm kaydedildi:\n{OutputPath}", error);
     }
 
     public void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stopping = true;
         Mixer?.Finish();
-        Mixer?.SetInputs([]);
-        foreach (var source in sources.Values) source.Source.Dispose();
-        sources.Clear();
-        if (notificationsRegistered) { try { enumerator!.UnregisterEndpointNotificationCallback(notifications!); } catch { } notificationsRegistered = false; }
-        enumerator?.Dispose();
+        var cleanup = Task.Run(() =>
+        {
+            lock (sourceGate)
+            {
+                Mixer?.SetInputs([]);
+                foreach (var source in sources.Values) { try { source.Source.Dispose(); } catch { /* Release other devices even if one driver fails cleanup. */ } }
+                sources.Clear(); PublishSources();
+                if (notificationsRegistered) { try { enumerator!.UnregisterEndpointNotificationCallback(notifications!); } catch { } notificationsRegistered = false; }
+                try { enumerator?.Dispose(); } catch { /* Recording has already been finalized independently. */ }
+            }
+        });
+        _ = cleanup.ContinueWith(completed => { _ = completed.Exception; }, TaskScheduler.Default);
         if (Completion.IsCompleted) Mixer?.Dispose();
         else _ = Completion.ContinueWith(completed => { _ = completed.Exception; Mixer?.Dispose(); }, TaskScheduler.Default);
     }

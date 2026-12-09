@@ -62,11 +62,12 @@ public sealed partial class MainForm : Form
         var windowIcon = (Icon)AppLogo.Icon.Clone(); Icon = windowIcon;
         Disposed += (_, _) => windowIcon.Dispose();
         BackColor = Bg; ForeColor = StudioTheme.Ink; Font = new Font("Segoe UI", 10);
-        FormBorderStyle = FormBorderStyle.None;
-        MinimumSize = new Size(960, 720); Size = new Size(1020, 760); StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.Sizable; MinimizeBox = MaximizeBox = ControlBox = true;
+        MinimumSize = new Size(960, 730); Size = new Size(1020, 760); StartPosition = FormStartPosition.CenterScreen;
         BuildLayout();
         InitializeProcessingControls();
         InitializeHistory();
+        InitializeWindowExperience();
         browse.Click += (_, _) =>
         {
             using var dialog = new FolderBrowserDialog { InitialDirectory = folder.Text, Description = "Ses kayıtlarının kaydedileceği klasörü seçin", UseDescriptionForTitle = true };
@@ -117,6 +118,7 @@ public sealed partial class MainForm : Form
         // Use one media-time snapshot, including when a minute/hour boundary is crossed.
         var duration = current.Mixer.Duration;
         DisplayDuration(duration);
+        UpdateWindowStatus();
         size.Text = $"{FileSize(current.PartialPath):0.0} MB kaydedildi · {Bitrate() / 1000} kb/sn";
         systemMeter.Value = Level(current, false); micMeter.Value = Level(current, true);
         bool limited = Interlocked.Read(ref current.Mixer.LimitedSamples) > 0;
@@ -151,7 +153,7 @@ public sealed partial class MainForm : Form
             lastFile = null; elapsed.Text = "00:00:00"; status.Text = "● Kayıt yapılıyor"; recordState.Text = "● KAYITTA"; timer.Start(); stop.Enabled = true;
         }
         catch (Exception ex) { SetRecording(false); status.Text = "Kayıt başlatılamadı."; ShowError(ex); }
-        finally { busy = false; recordingName.Enabled = true; UpdateSelectionControls(); }
+        finally { busy = false; recordingName.Enabled = true; UpdateSelectionControls(); UpdateWindowStatus(); }
     }
 
     internal async Task StopAsync()
@@ -172,7 +174,7 @@ public sealed partial class MainForm : Form
         {
             if (current.Mixer.Duration >= TimeSpan.FromSeconds(5) && Interlocked.Read(ref current.Mixer.NonSilentSamples) == 0)
                 captureWarning = "Kayıt dosyası korundu ancak kaydedilen ses tamamen sessiz. Kulaklık çıkışını ve ses seviyelerini kontrol edin; STT/LLM başlatılmadı.";
-            DisplayDuration(current.Mixer.Duration); current.Dispose(); session = null; busy = false; recordingName.Enabled = true; SetRecording(false); systemMeter.Value = micMeter.Value = 0; SaveSettings();
+            DisplayDuration(current.Mixer.Duration); current.Dispose(); session = null; busy = false; recordingName.Enabled = true; SetRecording(false); systemMeter.Value = micMeter.Value = 0; SaveSettings(); UpdateWindowStatus();
         }
         if (lastFile != null && File.Exists(lastFile))
         {
@@ -256,24 +258,40 @@ public sealed partial class MainForm : Form
         SynchronizeRecordingSources(); SaveSettings();
     }
 
+    private Task sourceSynchronization = Task.CompletedTask;
+    private long sourceRequest;
+    internal Task SourceSynchronization => sourceSynchronization;
+
     private void SynchronizeRecordingSources()
     {
         var current = session;
         if (current == null || busy) return;
+        var choices = SelectedSources(); bool auto = automatic.Checked;
+        long request = ++sourceRequest;
+        sourceSynchronization = ApplySourceSelectionAsync(current, choices, auto, request);
+    }
+
+    private async Task ApplySourceSelectionAsync(IRecordingSession current, DeviceChoice[] choices, bool auto, long request)
+    {
         try
         {
-            current.Automatic = automatic.Checked;
-            current.SyncSources(SelectedSources());
+            current.Automatic = auto;
+            await current.SyncSourcesAsync(choices);
+            if (IsDisposed || session != current || busy || request != sourceRequest) return;
             status.Text = current.Warning ?? (current.Inputs.Length == 0
                 ? "● Kayıt sürüyor · kaynak seçilene kadar sessizlik kaydediliyor"
-                : $"● {(automatic.Checked ? "Otomatik" : "Elle")} kayıt · {current.Inputs.Length} kaynak");
-            var selectedIds = SelectedSources().Select(d => d.Id).ToHashSet();
+                : $"● {(auto ? "Otomatik" : "Elle")} kayıt · {current.Inputs.Length} kaynak");
+            var selectedIds = choices.Select(d => d.Id).ToHashSet();
             var audibleDefault = endpointSnapshot.Where(d => !d.Microphone && d.PlaybackPeak > 0.001f && !selectedIds.Contains(d.Id))
                 .OrderByDescending(d => d.PlaybackDefault).FirstOrDefault();
-            if (audibleDefault != null && !SelectedSources().Any(d => d.Id == audibleDefault.Id))
+            if (audibleDefault != null)
                 status.Text = "Windows sesi " + audibleDefault.Name + " çıkışında. Kaydetmek için bu çıkışı seçin veya otomatik keşfi açın.";
         }
-        catch (Exception ex) { status.Text = "Kaynak değiştirilemedi; kayıt sürüyor: " + ex.Message; }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && session == current && !busy && request == sourceRequest)
+                status.Text = "Kaynak değiştirilemedi; kayıt sürüyor: " + ex.Message;
+        }
     }
 
     internal async Task RefreshChannelsAsync()
@@ -366,7 +384,11 @@ public sealed partial class MainForm : Form
     private int Bitrate() => new[] { 128000, 160000, 192000 }[Math.Clamp(quality.SelectedIndex, 0, 2)];
     private static double FileSize(string path) { try { return new FileInfo(path).Length / 1_000_000d; } catch { return 0; } }
     private static int Level(IRecordingSession current, bool mic) => (int)(Math.Clamp(current.Inputs.Where(i => i.Microphone == mic).Select(i => Volatile.Read(ref i.Peak)).DefaultIfEmpty().Max(), 0, 1) * 100);
-    private void ShowError(Exception ex) => MessageBox.Show(this, ex.Message, "Ses Kayıt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    private void ShowError(Exception ex)
+    {
+        RestoreMainWindow();
+        MessageBox.Show(this, ex.Message, "Ses Kayıt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
     private void LoadSettings()
     {
         try { if (File.Exists(settingsPath)) settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(settingsPath)) ?? new(); } catch { settings = new(); }
@@ -392,7 +414,7 @@ public sealed partial class MainForm : Form
         }
         catch (Exception ex) { status.Text = "Ayarlar kaydedilemedi: " + ex.Message; }
     }
-    protected override void Dispose(bool disposing) { if (disposing) { historyTimer.Dispose(); processingHub?.Dispose(); timer.Dispose(); discoveryTimer.Dispose(); hints.Dispose(); session?.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { DisposeWindowExperience(); historyTimer.Dispose(); processingHub?.Dispose(); timer.Dispose(); discoveryTimer.Dispose(); hints.Dispose(); session?.Dispose(); } base.Dispose(disposing); }
     private static Label LabelText(string value, int fontSize = 10) => new() { Text = value, Dock = DockStyle.Fill, AutoSize = false, TextAlign = ContentAlignment.MiddleLeft, ForeColor = StudioTheme.Muted, Font = new Font("Segoe UI", fontSize), AutoEllipsis = true, Margin = Padding.Empty };
     private static StudioButton MakeButton(string text) => new() { Text = text, Dock = DockStyle.Fill };
 
