@@ -61,7 +61,7 @@ public sealed partial class MainForm
         body.Controls.Add(channels, 0, 0);
 
         var recordingSettings = Grid(1, 2);
-        recordingSettings.RowStyles.Add(new RowStyle(SizeType.Percent, 57)); recordingSettings.RowStyles.Add(new RowStyle(SizeType.Percent, 43));
+        recordingSettings.RowStyles.Add(new RowStyle(SizeType.Percent, 52)); recordingSettings.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
         recordingSettings.Controls.Add(DestinationCard(), 0, 0); recordingSettings.Controls.Add(QualityCard(), 0, 1);
         body.Controls.Add(recordingSettings, 1, 0);
         var recordingStack = Grid(1, 2);
@@ -159,25 +159,27 @@ public sealed partial class MainForm
 
     private Control DestinationCard()
     {
-        var card = new StudioCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 12, 16, 12) };
-        var grid = Grid(1, 6);
-        foreach (int h in new[] { 25, 20, 40, 42, 32 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+        var card = new StudioCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 10, 16, 10) };
+        var grid = Grid(1, 5);
+        foreach (int h in new[] { 22, 16, 34, 36 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.Controls.Add(Heading("Kayıt konumu"), 0, 0);
         grid.Controls.Add(LabelText("Ses dosyaları bu klasöre kaydedilir.", 9), 0, 1);
-        var path = new StudioCard { Dock = DockStyle.Fill, BackColor = StudioTheme.Field, Padding = new Padding(10, 10, 10, 6), Margin = new Padding(0, 0, 0, 6) };
+        var path = new StudioCard { Dock = DockStyle.Fill, BackColor = StudioTheme.Field, Padding = new Padding(10, 5, 10, 5), Margin = new Padding(0, 0, 0, 4) };
         folder.Font = new Font("Segoe UI", 9); folder.AccessibleName = "Seçili kayıt klasörü"; path.Controls.Add(folder); grid.Controls.Add(path, 0, 2);
-        browse.Accent = true; browse.Margin = new Padding(0, 2, 0, 5); grid.Controls.Add(browse, 0, 3);
-        open.Font = new Font("Segoe UI", 9); open.Margin = new Padding(0, 0, 0, 2); grid.Controls.Add(open, 0, 4);
-        grid.Controls.Add(LabelText("Görüntülemek konumu değiştirmez.", 8), 0, 5);
+        var actions = Grid(2, 1);
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55)); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        browse.Accent = true; browse.Font = new Font("Segoe UI", 9); browse.Margin = new Padding(0, 2, 6, 0); actions.Controls.Add(browse, 0, 0);
+        open.Font = new Font("Segoe UI", 9); open.Margin = new Padding(0, 2, 0, 0); actions.Controls.Add(open, 1, 0);
+        grid.Controls.Add(actions, 0, 3);
         card.Controls.Add(grid); return card;
     }
 
     private Control QualityCard()
     {
-        var card = new StudioCard { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(16, 12, 16, 10) };
+        var card = new StudioCard { Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = new Padding(16, 8, 16, 8) };
         var grid = Grid(1, 5);
-        foreach (int h in new[] { 28, 36, 26, 24 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+        foreach (int h in new[] { 22, 34, 20, 18 }) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         grid.Controls.Add(Heading("Ses kalitesi"), 0, 0);
         quality.Font = new Font("Segoe UI", 10); quality.AccessibleName = "Kayıt ses kalitesi";
@@ -191,11 +193,11 @@ public sealed partial class MainForm
     private Control ChannelCard(string title, string kind, string description, DevicePicker devices, ListBox activity, VolumeSlider gain, LevelMeter meter)
     {
         devices.AccessibleName = title + " kaynakları";
-        var card = new StudioCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 10), Padding = new Padding(16, 10, 16, 10) };
+        var card = new StudioCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 14, 8), Padding = new Padding(16, 8, 16, 8) };
         var grid = Grid(1, 5);
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 27)); grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 19));
-        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50)); grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 49));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 24)); grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         var heading = Grid(2, 1);
         heading.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); heading.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
         heading.Controls.Add(Heading(title), 0, 0);
@@ -207,7 +209,7 @@ public sealed partial class MainForm
         deviceHost.Controls.Add(empty); empty.BringToFront(); emptySources[devices] = empty;
         grid.Controls.Add(deviceHost, 0, 2); grid.Controls.Add(activity, 0, 3);
         var levels = Grid(1, 3);
-        levels.RowStyles.Add(new RowStyle(SizeType.Absolute, 22)); levels.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); levels.RowStyles.Add(new RowStyle(SizeType.Absolute, 7));
+        levels.RowStyles.Add(new RowStyle(SizeType.Absolute, 18)); levels.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); levels.RowStyles.Add(new RowStyle(SizeType.Absolute, 7));
         var captions = Grid(2, 1);
         captions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); captions.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40));
         captions.Controls.Add(LabelText("Kayıt seviyesi", 8), 0, 0);
@@ -215,7 +217,16 @@ public sealed partial class MainForm
         gain.AccessibleName = title + " kayıt seviyesi";
         gain.ValueChanged += (_, _) => caption.Text = $"%{gain.Value}";
         levels.Controls.Add(captions, 0, 0); levels.Controls.Add(gain, 0, 1); levels.Controls.Add(meter, 0, 2);
-        grid.Controls.Add(levels, 0, 4); card.Controls.Add(grid); return card;
+        grid.Controls.Add(levels, 0, 4); card.Controls.Add(grid);
+        // Keep at least one complete, scrollable device row in compact windows.
+        // Secondary per-application diagnostics return when the card has room.
+        grid.SizeChanged += (_, _) =>
+        {
+            int activityHeight = grid.Height >= 140 ? activity.ItemHeight : 0;
+            activity.Visible = activityHeight > 0;
+            if (grid.RowStyles[3].Height != activityHeight) grid.RowStyles[3].Height = activityHeight;
+        };
+        return card;
     }
 
     private static TableLayoutPanel Grid(int columns, int rows)

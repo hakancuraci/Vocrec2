@@ -111,7 +111,10 @@ internal static class Program
             var bounds = form.RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
             if (!control.Visible || !form.ClientRectangle.Contains(bounds))
                 throw new InvalidOperationException($"Important action is outside the visible window: {text}");
+            CheckAncestorClipping(control);
         }
+        foreach (var picker in controls.Where(c => c.AccessibleName is "Bilgisayar sesi kaynakları" or "Mikrofonlar kaynakları"))
+            if (picker.Height < 28) throw new InvalidOperationException("At least one complete device row must fit in the recording page.");
         var folder = controls.Single(c => c.AccessibleName == "Seçili kayıt klasörü");
         if (!folder.Visible || !form.ClientRectangle.Contains(form.RectangleToClient(folder.RectangleToScreen(folder.ClientRectangle))))
             throw new InvalidOperationException("Recording folder must stay visible without scrolling.");
