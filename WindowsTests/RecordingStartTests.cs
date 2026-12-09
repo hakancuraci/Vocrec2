@@ -739,7 +739,7 @@ public class RecordingStartTests
             Assert.Equal(1, starts); Assert.Equal(TimeSpan.FromMilliseconds(1), recording.Mixer.Duration);
             form.WindowState = FormWindowState.Normal; form.Location = new Point(50000, 50000);
             form.WindowState = FormWindowState.Minimized; Application.DoEvents(); form.RestoreMainWindow();
-            Assert.True(Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(form.Bounds)));
+            Assert.Contains(Screen.AllScreens, screen => screen.WorkingArea.IntersectsWith(form.Bounds));
             await form.StopAsync(); form.Close(); Assert.False(form.TrayVisible);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
